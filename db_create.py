@@ -1,6 +1,5 @@
 from pathlib import Path
 import sqlite3
-from contextlib import closing
 
 
 def initialize_database(database_path="social.db"):
@@ -8,9 +7,12 @@ def initialize_database(database_path="social.db"):
     database = Path(database_path)
     if database.exists():
         return
-    schema = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
-    with closing(sqlite3.connect(database)) as connection:
-        connection.executescript(schema)
+    schema_file = Path(__file__).with_name("schema.sql")
+    schema = schema_file.read_text(encoding="utf-8")
+
+    connection = sqlite3.connect(database)
+    connection.executescript(schema)
+    connection.close()
 
 
 if __name__ == "__main__":

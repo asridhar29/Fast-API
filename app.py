@@ -7,7 +7,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from db_create import initialize_database
 
-HERE = Path(__file__).resolve().parent
+PROJECT_FOLDER = Path(__file__).resolve().parent
 
 
 @contextmanager
@@ -32,8 +32,8 @@ def create_app(database_path="social.db"):
 
     app = FastAPI(lifespan=lifespan)
     app.state.database_path = Path(database_path).resolve()
-    app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
-    templates = Jinja2Templates(directory=HERE / "templates")
+    app.mount("/static", StaticFiles(directory=PROJECT_FOLDER / "static"), name="static")
+    templates = Jinja2Templates(directory=PROJECT_FOLDER / "templates")
 
     @app.get("/health")
     def health():
@@ -52,7 +52,10 @@ def create_app(database_path="social.db"):
         """
         with connect(request) as db:
             messages = db.execute(sql).fetchall()
-        return templates.TemplateResponse(request, "index.html", {"messages": messages})
+
+        # The template can use anything listed in page_data.
+        page_data = {"messages": messages}
+        return templates.TemplateResponse(request, "index.html", page_data)
 
     # These four pages only show a heading for now.
     @app.get("/login")
