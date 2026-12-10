@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+
+{% block content %}
+  <h2>Home</h2>
+  <img src="/static/board.svg" alt="A note pinned to a bulletin board" width="200">
+
+  <!-- Make one article for each message from app.py. -->
+  {% for message in messages %}
+    <article data-message-id="{{ message['id'] }}">
+      <p>{{ message["message"] }}</p>
+      <p>Posted by {{ message["username"] }} (age {{ message["age"] }})</p>
+      <time datetime="{{ message['created_at'] }}">{{ message["created_at"] }}</time>
+    </article>
+  {% endfor %}
+{% endblock %}
