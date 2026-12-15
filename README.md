@@ -8,13 +8,15 @@ A message board for the CMC community, built with FastAPI and SQLite.
 
 Accounts and posting: home feed (newest first), sign up with password confirmation, log in, log out, and posting for signed-in members.
 
-Selected features to grade:
+Features to grade:
 
 | Feature | Points | What it does |
 |---|---|---|
 | Search | 5 | Search the text of messages from the home page |
 | Pagination | 5 | 50 messages per page with Next and Previous links |
 | Markdown | 5 | Headings, emphasis, links and code in messages. Raw HTML is shown as text. |
+| Edit and delete posts | Extra | Members can edit or delete their own posts. Edited posts show an "Edited" label. |
+| Replies | Extra | Members can reply to a post. Replies appear under it and are deleted with it. |
 
 ## Setup
 
@@ -34,7 +36,7 @@ Initialize the database (creates `social.db` if it is missing and keeps it if it
 python db_create.py
 ```
 
-Add the sample accounts and messages (at least 101 messages, so there are three pages):
+Add the sample accounts, messages and replies (at least 101 messages, so there are three pages):
 
 ```
 python seed.py

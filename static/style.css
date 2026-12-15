@@ -41,3 +41,9 @@ label {
 input, textarea, button {
   font-family: inherit;
 }
+
+.replies {
+  margin-left: 24px;
+  padding-left: 10px;
+  border-left: 3px solid #74001C;
+}

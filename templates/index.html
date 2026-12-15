@@ -17,7 +17,32 @@
       <div>{{ message.html|safe }}</div>
       <p>Posted by {{ message.poster }}</p>
       <time datetime="{{ message.created_at }}">{{ message.created_at }}</time>
+      {% if message.edited_at %}
+        <p>Edited {{ message.edited_at }}</p>
+      {% endif %}
+      {% if username %}
+        <p>
+          <a href="/reply/{{ message.id }}">Reply</a>
+          {% if message.poster == username %}
+            <a href="/edit_message/{{ message.id }}">Edit</a>
+          {% endif %}
+        </p>
+        {% if message.poster == username %}
+          <form action="/delete_message/{{ message.id }}" method="post">
+            <button type="submit">Delete</button>
+          </form>
+        {% endif %}
+      {% endif %}
     </article>
+
+    {% if message.replies %}
+      <div class="replies">
+        {% for reply in message.replies %}
+          <p>{{ reply.reply }}</p>
+          <p>Reply by {{ reply.username }} <time datetime="{{ reply.created_at }}">{{ reply.created_at }}</time></p>
+        {% endfor %}
+      </div>
+    {% endif %}
   {% endfor %}
 
   <p>

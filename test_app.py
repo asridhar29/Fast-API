@@ -1,5 +1,8 @@
 import html
+import os
 import sqlite3
+import subprocess
+import sys
 import pytest
 from fastapi.testclient import TestClient
 from app import create_app
@@ -43,6 +46,27 @@ def make_user_and_log_in(client):
 
 def post_message(client, text):
     return client.post("/create_message", data={"message": text}, follow_redirects=False)
+
+
+def make_second_user(client):
+    other = TestClient(client.app)
+    sign_up(other, "pat", "secret")
+    log_in(other, "pat", "secret")
+    return other
+
+
+def edit_message(client, message_id, text):
+    return client.post("/edit_message/" + str(message_id), data={"message": text},
+                       follow_redirects=False)
+
+
+def delete_message(client, message_id):
+    return client.post("/delete_message/" + str(message_id), follow_redirects=False)
+
+
+def post_reply(client, message_id, text):
+    return client.post("/reply/" + str(message_id), data={"reply": text},
+                       follow_redirects=False)
 
 
 def add_many_messages(client, how_many, prefix="filler post "):
@@ -416,7 +440,8 @@ def test_invalid_page_numbers_are_handled(client):
     add_many_messages(client, 120)
     for bad_page, expected in [("0", "Page 1 of 3"), ("-3", "Page 1 of 3"),
                                ("abc", "Page 1 of 3"), ("", "Page 1 of 3"),
-                               ("999", "Page 3 of 3")]:
+                               ("999", "Page 3 of 3"), ("\u00b2", "Page 1 of 3"),
+                               ("9" * 5000, "Page 1 of 3")]:
         response = client.get("/", params={"page": bad_page})
         assert response.status_code == 200
         assert expected in response.text
@@ -489,6 +514,378 @@ def test_username_is_escaped(client):
     assert "&lt;b&gt;bob&lt;/b&gt;" in page
 
 
+# ---------- Edit and delete ----------
+
+def test_edit_own_message(client):
+    make_user_and_log_in(client)
+    post_message(client, "first draft")
+    before = run_sql(client, "SELECT sender_id, created_at FROM messages")
+    response = edit_message(client, 1, "final version")
+    assert response.status_code == 303
+    assert response.headers["location"] == "/"
+    assert run_sql(client, "SELECT message FROM messages") == [("final version",)]
+    assert run_sql(client, "SELECT sender_id, created_at FROM messages") == before
+    page = client.get("/").text
+    assert "final version" in page and "first draft" not in page
+    assert "Posted by sam" in page
+    assert "Edited" in page
+
+
+def test_unedited_message_has_no_edited_label(client):
+    make_user_and_log_in(client)
+    post_message(client, "never changed")
+    assert "Edited" not in client.get("/").text
+    assert run_sql(client, "SELECT edited_at FROM messages") == [(None,)]
+
+
+def test_edit_page_shows_the_current_text(client):
+    make_user_and_log_in(client)
+    post_message(client, "my <b>text</b>")
+    page = client.get("/edit_message/1").text
+    assert "my &lt;b&gt;text&lt;/b&gt;" in page
+    assert "<b>text</b>" not in page
+
+
+def test_edit_rejects_empty_and_long_text(client):
+    make_user_and_log_in(client)
+    post_message(client, "keep me")
+    assert edit_message(client, 1, "   ").status_code == 400
+    assert edit_message(client, 1, "a" * 501).status_code == 400
+    assert run_sql(client, "SELECT message, edited_at FROM messages") == [("keep me", None)]
+
+
+def test_edited_message_still_blocks_raw_html(client):
+    make_user_and_log_in(client)
+    post_message(client, "plain")
+    edit_message(client, 1, "<script>alert(1)</script> **bold**")
+    page = client.get("/").text
+    assert "<script>alert" not in page
+    assert "<strong>bold</strong>" in page
+
+
+def test_edit_with_sql_text_is_stored_as_text(client):
+    make_user_and_log_in(client)
+    post_message(client, "plain")
+    evil = "'); DROP TABLE messages; --"
+    assert edit_message(client, 1, evil).status_code == 303
+    assert run_sql(client, "SELECT message FROM messages") == [(evil,)]
+
+
+def test_delete_own_message(client):
+    make_user_and_log_in(client)
+    post_message(client, "delete me")
+    post_message(client, "keep me")
+    response = delete_message(client, 1)
+    assert response.status_code == 303
+    assert run_sql(client, "SELECT message FROM messages") == [("keep me",)]
+    page = client.get("/").text
+    assert "delete me" not in page and "keep me" in page
+
+
+def test_delete_needs_a_post_request(client):
+    make_user_and_log_in(client)
+    post_message(client, "still here")
+    assert client.get("/delete_message/1").status_code == 405
+    assert len(run_sql(client, "SELECT * FROM messages")) == 1
+
+
+def test_logged_out_user_cannot_edit_or_delete(client):
+    make_user_and_log_in(client)
+    post_message(client, "original")
+    client.get("/logout")
+    assert client.get("/edit_message/1", follow_redirects=False).headers["location"] == "/login"
+    assert edit_message(client, 1, "hacked").headers["location"] == "/login"
+    assert delete_message(client, 1).headers["location"] == "/login"
+    assert run_sql(client, "SELECT message, edited_at FROM messages") == [("original", None)]
+
+
+def test_cannot_edit_another_users_message(client):
+    make_user_and_log_in(client)
+    post_message(client, "sam wrote this")
+    other = make_second_user(client)
+    assert other.get("/edit_message/1").status_code == 403
+    assert edit_message(other, 1, "pat was here").status_code == 403
+    assert run_sql(client, "SELECT message, edited_at FROM messages") == [("sam wrote this", None)]
+
+
+def test_cannot_delete_another_users_message(client):
+    make_user_and_log_in(client)
+    post_message(client, "sam wrote this")
+    other = make_second_user(client)
+    assert delete_message(other, 1).status_code == 403
+    assert run_sql(client, "SELECT message FROM messages") == [("sam wrote this",)]
+
+
+def test_editing_or_deleting_a_missing_message(client):
+    make_user_and_log_in(client)
+    assert client.get("/edit_message/99").status_code == 404
+    assert edit_message(client, 99, "text").status_code == 404
+    assert delete_message(client, 99).status_code == 404
+    assert client.get("/edit_message/abc").status_code == 422
+
+
+def test_edit_and_delete_links_only_for_the_owner(client):
+    make_user_and_log_in(client)
+    post_message(client, "sam wrote this")
+    page = client.get("/").text
+    assert 'href="/edit_message/1"' in page
+    assert 'action="/delete_message/1"' in page
+    other = make_second_user(client)
+    page = other.get("/").text
+    assert "sam wrote this" in page
+    assert "/edit_message/" not in page
+    assert "/delete_message/" not in page
+    client.get("/logout")
+    page = client.get("/").text
+    assert "/edit_message/" not in page and "/delete_message/" not in page
+
+
+# ---------- Replies ----------
+
+def test_reply_is_saved_with_its_message(client):
+    make_user_and_log_in(client)
+    post_message(client, "question")
+    other = make_second_user(client)
+    response = post_reply(other, 1, "answer")
+    assert response.status_code == 303
+    assert response.headers["location"] == "/"
+    assert run_sql(client, "SELECT message_id, reply FROM replies") == [(1, "answer")]
+    assert run_sql(client, "SELECT sender_id FROM replies") == [(2,)]
+
+
+def test_reply_shows_author_and_time_under_its_post(client):
+    make_user_and_log_in(client)
+    post_message(client, "question")
+    other = make_second_user(client)
+    post_reply(other, 1, "answer")
+    page = client.get("/").text
+    assert page.index("question") < page.index("answer")
+    assert "Reply by pat" in page
+    assert page.count("<time") == 2
+
+
+def test_reply_is_not_a_top_level_post(client):
+    make_user_and_log_in(client)
+    post_message(client, "question")
+    post_reply(client, 1, "answer")
+    assert len(run_sql(client, "SELECT * FROM messages")) == 1
+    assert article_ids(client.get("/").text) == ["1"]
+
+
+def test_replies_appear_under_the_correct_post(client):
+    make_user_and_log_in(client)
+    post_message(client, "post one")
+    post_message(client, "post two")
+    post_reply(client, 1, "reply to one")
+    post_reply(client, 2, "reply to two")
+    page = client.get("/").text
+    assert page.index("post two") < page.index("reply to two")
+    assert page.index("reply to two") < page.index("post one")
+    assert page.index("post one") < page.index("reply to one")
+
+
+def test_replies_are_in_the_order_they_were_written(client):
+    make_user_and_log_in(client)
+    post_message(client, "question")
+    post_reply(client, 1, "first reply")
+    post_reply(client, 1, "second reply")
+    page = client.get("/").text
+    assert page.index("first reply") < page.index("second reply")
+
+
+def test_reply_page_shows_the_original_post(client):
+    make_user_and_log_in(client)
+    post_message(client, "what time is lunch")
+    page = client.get("/reply/1").text
+    assert "what time is lunch" in page
+    assert 'name="reply"' in page
+
+
+def test_reply_requires_login(client):
+    make_user_and_log_in(client)
+    post_message(client, "question")
+    client.get("/logout")
+    assert client.get("/reply/1", follow_redirects=False).headers["location"] == "/login"
+    response = post_reply(client, 1, "sneaky")
+    assert response.status_code == 303
+    assert response.headers["location"] == "/login"
+    assert run_sql(client, "SELECT * FROM replies") == []
+
+
+def test_reply_to_missing_message_is_rejected(client):
+    make_user_and_log_in(client)
+    assert client.get("/reply/5").status_code == 404
+    assert post_reply(client, 5, "hello?").status_code == 404
+    assert run_sql(client, "SELECT * FROM replies") == []
+
+
+def test_database_rejects_a_reply_without_a_message(client):
+    make_user_and_log_in(client)
+    db = sqlite3.connect(client.app.state.database_path)
+    db.execute("PRAGMA foreign_keys = ON")
+    with pytest.raises(sqlite3.IntegrityError):
+        db.execute("INSERT INTO replies (message_id, sender_id, reply) VALUES (99, 1, 'x')")
+    db.close()
+
+
+def test_reply_rejects_empty_and_long_text(client):
+    make_user_and_log_in(client)
+    post_message(client, "question")
+    assert post_reply(client, 1, "  ").status_code == 400
+    assert post_reply(client, 1, "a" * 501).status_code == 400
+    assert post_reply(client, 1, "a" * 500).status_code == 303
+    assert len(run_sql(client, "SELECT * FROM replies")) == 1
+
+
+def test_reply_text_is_escaped(client):
+    make_user_and_log_in(client)
+    post_message(client, "question")
+    post_reply(client, 1, "<script>alert(1)</script>")
+    page = client.get("/").text
+    assert "<script>alert" not in page
+    assert "&lt;script&gt;" in page
+
+
+def test_sql_injection_in_reply(client):
+    make_user_and_log_in(client)
+    post_message(client, "question")
+    evil = "x'); DROP TABLE messages; --"
+    assert post_reply(client, 1, evil).status_code == 303
+    assert run_sql(client, "SELECT reply FROM replies") == [(evil,)]
+    assert len(run_sql(client, "SELECT * FROM messages")) == 1
+
+
+def test_deleting_a_message_deletes_its_replies(client):
+    make_user_and_log_in(client)
+    post_message(client, "doomed")
+    post_message(client, "survivor")
+    post_reply(client, 1, "reply to doomed")
+    post_reply(client, 2, "reply to survivor")
+    delete_message(client, 1)
+    assert run_sql(client, "SELECT reply FROM replies") == [("reply to survivor",)]
+    page = client.get("/").text
+    assert "reply to doomed" not in page and "reply to survivor" in page
+
+
+def test_search_shows_replies_with_matching_posts(client):
+    make_user_and_log_in(client)
+    post_message(client, "apples are great")
+    post_message(client, "bananas are great")
+    post_reply(client, 1, "agreed")
+    post_reply(client, 2, "me too")
+    page = client.get("/", params={"q": "apples"}).text
+    assert "agreed" in page
+    assert "bananas" not in page and "me too" not in page
+
+
+def test_replies_follow_their_post_across_pages(client):
+    add_many_messages(client, 60)
+    make_user_and_log_in(client)
+    post_reply(client, 1, "reply on the old post")
+    assert "reply on the old post" not in client.get("/").text
+    page2 = client.get("/", params={"page": 2}).text
+    assert "reply on the old post" in page2
+    assert len(article_ids(page2)) == 10
+
+
+def test_replies_do_not_change_the_page_count(client):
+    make_user_and_log_in(client)
+    add_many_messages(client, 50)
+    for number in range(5):
+        post_reply(client, 1, "reply " + str(number))
+    page = client.get("/").text
+    assert "Page 1 of 1" in page
+    assert len(article_ids(page)) == 50
+
+
+# ---------- Sessions and settings ----------
+
+def test_tampered_session_cookie_is_ignored(client):
+    make_user_and_log_in(client)
+    client.cookies.set("session", "eyJ1c2VyX2lkIjogMX0=.abc.def")
+    assert "Logged in as" not in client.get("/").text
+    assert post_message(client, "forged").headers["location"] == "/login"
+
+
+def run_app_import(secret_key):
+    env = dict(os.environ)
+    env["RENDER"] = "true"
+    env.pop("SECRET_KEY", None)
+    if secret_key is not None:
+        env["SECRET_KEY"] = secret_key
+    project_folder = os.path.dirname(os.path.abspath(__file__))
+    return subprocess.run([sys.executable, "-c", "import app"], cwd=project_folder,
+                          env=env, capture_output=True, text=True)
+
+
+def test_render_refuses_to_start_without_a_secret_key():
+    result = run_app_import(None)
+    assert result.returncode != 0
+    assert "SECRET_KEY" in result.stderr
+
+
+def test_render_starts_with_a_secret_key():
+    assert run_app_import("some-test-value").returncode == 0
+
+
+# ---------- Existing databases ----------
+
+OLD_SCHEMA = """
+CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE, password TEXT NOT NULL);
+CREATE TABLE messages (
+    id INTEGER PRIMARY KEY,
+    sender_id INTEGER NOT NULL REFERENCES users(id),
+    message TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT current_timestamp
+);
+"""
+
+
+def make_old_database(path):
+    db = sqlite3.connect(path)
+    db.executescript(OLD_SCHEMA)
+    db.execute("INSERT INTO users (username, password) VALUES ('oldtimer', 'oldhash')")
+    db.execute("INSERT INTO messages (sender_id, message) VALUES (1, 'written long ago')")
+    db.commit()
+    db.close()
+
+
+def test_old_database_is_upgraded_and_keeps_its_data(tmp_path):
+    path = tmp_path / "old.db"
+    make_old_database(path)
+    initialize_database(path)
+    initialize_database(path)
+    db = sqlite3.connect(path)
+    columns = [column[1] for column in db.execute("PRAGMA table_info(messages)")]
+    assert "edited_at" in columns
+    assert db.execute("SELECT username FROM users").fetchall() == [("oldtimer",)]
+    assert db.execute("SELECT message, edited_at FROM messages").fetchall() == [("written long ago", None)]
+    assert db.execute("SELECT COUNT(*) FROM replies").fetchone()[0] == 0
+    db.close()
+
+
+def test_app_works_on_an_old_database(tmp_path):
+    path = tmp_path / "old.db"
+    make_old_database(path)
+    with TestClient(create_app(path)) as client:
+        assert "written long ago" in client.get("/").text
+        sign_up(client, "newbie", "secret")
+        log_in(client, "newbie", "secret")
+        post_reply(client, 1, "welcome back")
+        assert "welcome back" in client.get("/").text
+        post_message(client, "new post")
+        assert edit_message(client, 2, "new post, edited").status_code == 303
+        assert "Edited" in client.get("/").text
+
+
+def test_fresh_database_has_all_tables_and_columns(client):
+    tables = run_sql(client, "SELECT name FROM sqlite_master WHERE type = 'table'")
+    names = [table[0] for table in tables]
+    assert "users" in names and "messages" in names and "replies" in names
+    columns = [column[1] for column in run_sql(client, "PRAGMA table_info(messages)")]
+    assert columns == ["id", "sender_id", "message", "created_at", "edited_at"]
+
+
 # ---------- Sample data ----------
 
 def test_seed_adds_at_least_101_messages_and_hashes_passwords(tmp_path):
@@ -535,3 +932,26 @@ def test_seeded_database_shows_three_pages_and_demo_login_works(tmp_path):
         assert log_in(client, "quail", "acorn").status_code == 303
         post_message(client, "newest post")
         assert client.get("/").text.index("newest post") < client.get("/").text.index("Anyone up for")
+
+
+def test_seed_adds_two_sample_replies_only_once(tmp_path):
+    path = tmp_path / "seeded.db"
+    seed.add_sample_data(path)
+    seed.add_sample_data(path)
+    db = sqlite3.connect(path)
+    assert db.execute("SELECT COUNT(*) FROM replies").fetchone()[0] == 2
+    assert db.execute("SELECT COUNT(*) FROM messages").fetchone()[0] == 101
+    db.close()
+    with TestClient(create_app(path)) as client:
+        assert "Count me in!" in client.get("/").text
+
+
+def test_seed_upgrades_and_keeps_an_old_database(tmp_path):
+    path = tmp_path / "old.db"
+    make_old_database(path)
+    seed.add_sample_data(path)
+    db = sqlite3.connect(path)
+    assert db.execute("SELECT COUNT(*) FROM messages").fetchone()[0] == 101
+    assert db.execute("SELECT message FROM messages WHERE id = 1").fetchone() == ("written long ago",)
+    assert db.execute("SELECT username FROM users WHERE username = 'oldtimer'").fetchone() is not None
+    db.close()

@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+
+{% block content %}
+  <h2>Reply</h2>
+  <div>{{ original_html|safe }}</div>
+  <p>Posted by {{ original.username }}</p>
+  {% if error %}<p class="error">{{ error }}</p>{% endif %}
+  <form action="/reply/{{ message_id }}" method="post">
+    <label>Your reply
+      <textarea name="reply" rows="3" cols="50"></textarea>
+    </label>
+    <button type="submit">Reply</button>
+  </form>
+{% endblock %}

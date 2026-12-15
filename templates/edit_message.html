@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+
+{% block content %}
+  <h2>Edit message</h2>
+  {% if error %}<p class="error">{{ error }}</p>{% endif %}
+  <form action="/edit_message/{{ message_id }}" method="post">
+    <label>Message (Markdown is allowed)
+      <textarea name="message" rows="4" cols="50">{{ text }}</textarea>
+    </label>
+    <button type="submit">Save</button>
+  </form>
+{% endblock %}

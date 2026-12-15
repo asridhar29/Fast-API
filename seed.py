@@ -52,13 +52,22 @@ def add_sample_data(database_path):
     count = db.execute("SELECT COUNT(*) FROM messages").fetchone()[0]
     missing = MESSAGES_NEEDED - count
     sample_messages = make_sample_messages()
+    newest_id = None
     for number in range(max(missing, 0)):
         sender_id = user_ids[number % len(user_ids)]
         hours_later = "+" + str(number) + " hours"
-        db.execute(
+        cursor = db.execute(
             "INSERT INTO messages (sender_id, message, created_at) "
             "VALUES (?, ?, datetime('2026-11-01 08:00:00', ?))",
             (sender_id, sample_messages[number], hours_later))
+        newest_id = cursor.lastrowid
+
+    reply_count = db.execute("SELECT COUNT(*) FROM replies").fetchone()[0]
+    if newest_id is not None and reply_count == 0:
+        db.execute("INSERT INTO replies (message_id, sender_id, reply) VALUES (?, ?, ?)",
+                   (newest_id, user_ids[0], "Count me in!"))
+        db.execute("INSERT INTO replies (message_id, sender_id, reply) VALUES (?, ?, ?)",
+                   (newest_id, user_ids[1], "I can bring snacks."))
 
     db.commit()
     db.close()

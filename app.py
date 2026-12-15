@@ -3,7 +3,7 @@ import hashlib
 import hmac
 import os
 import sqlite3
-from fastapi import FastAPI, Request, Form
+from fastapi import FastAPI, HTTPException, Request, Form
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -63,6 +63,32 @@ def get_username(request):
     return user["username"]
 
 
+def text_problem(text, name):
+    if text == "":
+        return "The " + name + " cannot be empty."
+    if len(text) > 500:
+        return "The " + name + " can be at most 500 characters."
+    return ""
+
+
+def find_message(request, message_id):
+    with connect(request) as db:
+        message = db.execute(
+            "SELECT messages.id, messages.sender_id, messages.message, users.username "
+            "FROM messages JOIN users ON messages.sender_id = users.id "
+            "WHERE messages.id = ?", (message_id,)).fetchone()
+    if message is None:
+        raise HTTPException(status_code=404, detail="That message does not exist.")
+    return message
+
+
+def find_own_message(request, message_id):
+    message = find_message(request, message_id)
+    if message["sender_id"] != request.session["user_id"]:
+        raise HTTPException(status_code=403, detail="You can only change your own messages.")
+    return message
+
+
 def show_page(request, page_name, data, status_code=200):
     data["username"] = get_username(request)
     return templates.TemplateResponse(request, page_name, data, status_code=status_code)
@@ -85,7 +111,7 @@ def create_app(database_path=DEFAULT_DATABASE):
 
     @app.get("/")
     def home(request: Request, q="", page="1"):
-        if page.isdigit():
+        if page.isdecimal() and len(page) < 10:
             page = int(page)
         else:
             page = 1
@@ -108,7 +134,8 @@ def create_app(database_path=DEFAULT_DATABASE):
             skip = (page - 1) * POSTS_PER_PAGE
 
             sql = """
-                SELECT messages.id, messages.message, messages.created_at, users.username
+                SELECT messages.id, messages.message, messages.created_at,
+                       messages.edited_at, users.username
                 FROM messages
                 JOIN users ON messages.sender_id = users.id
                 WHERE messages.message LIKE ?
@@ -117,14 +144,21 @@ def create_app(database_path=DEFAULT_DATABASE):
             """
             rows = db.execute(sql, (search, POSTS_PER_PAGE, skip)).fetchall()
 
-        messages = []
-        for row in rows:
-            messages.append({
-                "id": row["id"],
-                "html": markdown.render(row["message"]),
-                "poster": row["username"],
-                "created_at": row["created_at"],
-            })
+            messages = []
+            for row in rows:
+                replies = db.execute(
+                    "SELECT replies.reply, replies.created_at, users.username "
+                    "FROM replies JOIN users ON replies.sender_id = users.id "
+                    "WHERE replies.message_id = ? ORDER BY replies.created_at, replies.id",
+                    (row["id"],)).fetchall()
+                messages.append({
+                    "id": row["id"],
+                    "html": markdown.render(row["message"]),
+                    "poster": row["username"],
+                    "created_at": row["created_at"],
+                    "edited_at": row["edited_at"],
+                    "replies": replies,
+                })
 
         data = {"messages": messages, "q": q, "page": page, "total_pages": total_pages}
         return show_page(request, "index.html", data)
@@ -190,16 +224,75 @@ def create_app(database_path=DEFAULT_DATABASE):
             return RedirectResponse("/login", status_code=303)
 
         message = message.strip()
-        if message == "":
-            return show_page(request, "create_message.html",
-                             {"error": "The message cannot be empty."}, 400)
-        if len(message) > 500:
-            return show_page(request, "create_message.html",
-                             {"error": "The message can be at most 500 characters."}, 400)
+        problem = text_problem(message, "message")
+        if problem != "":
+            return show_page(request, "create_message.html", {"error": problem}, 400)
 
         with connect(request) as db:
             db.execute("INSERT INTO messages (sender_id, message) VALUES (?, ?)",
                        (request.session["user_id"], message))
+        return RedirectResponse("/", status_code=303)
+
+    @app.get("/edit_message/{message_id}")
+    def edit_message_page(request: Request, message_id: int):
+        if get_username(request) is None:
+            return RedirectResponse("/login", status_code=303)
+        message = find_own_message(request, message_id)
+        data = {"error": "", "message_id": message_id, "text": message["message"]}
+        return show_page(request, "edit_message.html", data)
+
+    @app.post("/edit_message/{message_id}")
+    def edit_message(request: Request, message_id: int, message=Form("")):
+        if get_username(request) is None:
+            return RedirectResponse("/login", status_code=303)
+        find_own_message(request, message_id)
+
+        message = message.strip()
+        problem = text_problem(message, "message")
+        if problem != "":
+            data = {"error": problem, "message_id": message_id, "text": message}
+            return show_page(request, "edit_message.html", data, 400)
+
+        with connect(request) as db:
+            db.execute("UPDATE messages SET message = ?, edited_at = current_timestamp "
+                       "WHERE id = ?", (message, message_id))
+        return RedirectResponse("/", status_code=303)
+
+    @app.post("/delete_message/{message_id}")
+    def delete_message(request: Request, message_id: int):
+        if get_username(request) is None:
+            return RedirectResponse("/login", status_code=303)
+        find_own_message(request, message_id)
+
+        with connect(request) as db:
+            db.execute("DELETE FROM messages WHERE id = ?", (message_id,))
+        return RedirectResponse("/", status_code=303)
+
+    @app.get("/reply/{message_id}")
+    def reply_page(request: Request, message_id: int):
+        if get_username(request) is None:
+            return RedirectResponse("/login", status_code=303)
+        original = find_message(request, message_id)
+        data = {"error": "", "message_id": message_id, "original": original,
+                "original_html": markdown.render(original["message"])}
+        return show_page(request, "reply.html", data)
+
+    @app.post("/reply/{message_id}")
+    def create_reply(request: Request, message_id: int, reply=Form("")):
+        if get_username(request) is None:
+            return RedirectResponse("/login", status_code=303)
+        original = find_message(request, message_id)
+
+        reply = reply.strip()
+        problem = text_problem(reply, "reply")
+        if problem != "":
+            data = {"error": problem, "message_id": message_id, "original": original,
+                    "original_html": markdown.render(original["message"])}
+            return show_page(request, "reply.html", data, 400)
+
+        with connect(request) as db:
+            db.execute("INSERT INTO replies (message_id, sender_id, reply) VALUES (?, ?, ?)",
+                       (message_id, request.session["user_id"], reply))
         return RedirectResponse("/", status_code=303)
 
     return app
