@@ -11,8 +11,6 @@ from markdown_it import MarkdownIt
 from starlette.middleware.sessions import SessionMiddleware
 from db_create import DEFAULT_DATABASE, FOLDER, initialize_database
 
-# The development key is only for running on your own computer.
-# Render must supply its own SECRET_KEY.
 SECRET_KEY = os.environ.get("SECRET_KEY")
 if SECRET_KEY is None:
     if os.environ.get("RENDER") == "true":
@@ -21,7 +19,6 @@ if SECRET_KEY is None:
 
 POSTS_PER_PAGE = 50
 
-# "js-default" does not allow raw HTML, so <script> shows up as plain text.
 markdown = MarkdownIt("js-default")
 
 templates = Jinja2Templates(directory=os.path.join(FOLDER, "templates"))
@@ -40,7 +37,6 @@ def connect(request):
 
 
 def hash_password(password, salt=None):
-    """Return 'salt$hash'. A new random salt is made when none is given."""
     if salt is None:
         salt = os.urandom(16).hex()
     digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt.encode(), 200000)
@@ -185,7 +181,6 @@ def create_app(database_path=DEFAULT_DATABASE):
                 db.execute("INSERT INTO users (username, password) VALUES (?, ?)",
                            (username, hash_password(password)))
         except sqlite3.IntegrityError:
-            # The username column is UNIQUE, so a repeated name fails here.
             return show_page(request, "create_user.html",
                              {"error": "That username is already taken."}, 400)
         return RedirectResponse("/login", status_code=303)

@@ -12,7 +12,6 @@ import seed
 
 @pytest.fixture
 def client(tmp_path):
-    # Every test gets its own app and its own empty database file.
     app = create_app(tmp_path / "test.db")
     with TestClient(app) as test_client:
         yield test_client
@@ -85,8 +84,6 @@ def article_ids(page_html):
     return [part.split('"')[0] for part in parts]
 
 
-# ---------- Application factory and pages ----------
-
 def test_all_pages_load(client):
     for url in ["/", "/login", "/create_user", "/health"]:
         assert client.get(url).status_code == 200
@@ -115,8 +112,6 @@ def test_creating_tables_again_keeps_existing_data(client):
     initialize_database(client.app.state.database_path)
     assert len(run_sql(client, "SELECT * FROM users")) == 1
 
-
-# ---------- Signup ----------
 
 def test_signup_form_has_both_password_fields(client):
     page = client.get("/create_user").text
@@ -183,11 +178,8 @@ def test_passwords_are_hashed_with_unique_salts(client):
 
 
 def test_same_username_works_in_a_new_test(client):
-    # If databases were shared between tests, this would fail as a duplicate.
     assert sign_up(client, "sam", "secret").status_code == 303
 
-
-# ---------- Login and logout ----------
 
 def test_login_works(client):
     sign_up(client)
@@ -243,8 +235,6 @@ def test_stale_session_is_treated_as_logged_out(client):
     assert post_message(client, "ghost post").headers["location"] == "/login"
 
 
-# ---------- Creating messages ----------
-
 def test_post_requires_login(client):
     response = post_message(client, "hello")
     assert response.status_code == 303
@@ -297,8 +287,6 @@ def test_quoted_text_is_shown_as_typed(client):
     assert text in html.unescape(client.get("/").text)
 
 
-# ---------- SQL injection ----------
-
 def test_sql_injection_in_login(client):
     sign_up(client, "sam", "secret")
     attacks = [
@@ -348,8 +336,6 @@ def test_sql_injection_in_search(client):
     assert "hello world" in client.get("/", params={"q": "hello"}).text
 
 
-# ---------- Search ----------
-
 def test_search_finds_matching_messages(client):
     make_user_and_log_in(client)
     post_message(client, "I like apples")
@@ -388,8 +374,6 @@ def test_search_works_with_pagination(client):
     assert 'href="/?q=apple&page=2"' in page1
     assert 'value="apple"' in page3
 
-
-# ---------- Pagination ----------
 
 def test_pagination_shows_50_per_page_over_three_pages(client):
     add_many_messages(client, 120)
@@ -453,8 +437,6 @@ def test_empty_feed_has_one_page(client):
     assert "No messages found." in page
 
 
-# ---------- Markdown ----------
-
 def test_markdown_bold_and_italic(client):
     make_user_and_log_in(client)
     post_message(client, "This is **bold** and *italic*")
@@ -513,8 +495,6 @@ def test_username_is_escaped(client):
     assert "<b>bob</b>" not in page
     assert "&lt;b&gt;bob&lt;/b&gt;" in page
 
-
-# ---------- Edit and delete ----------
 
 def test_edit_own_message(client):
     make_user_and_log_in(client)
@@ -639,8 +619,6 @@ def test_edit_and_delete_links_only_for_the_owner(client):
     page = client.get("/").text
     assert "/edit_message/" not in page and "/delete_message/" not in page
 
-
-# ---------- Replies ----------
 
 def test_reply_is_saved_with_its_message(client):
     make_user_and_log_in(client)
@@ -798,8 +776,6 @@ def test_replies_do_not_change_the_page_count(client):
     assert len(article_ids(page)) == 50
 
 
-# ---------- Sessions and settings ----------
-
 def test_tampered_session_cookie_is_ignored(client):
     make_user_and_log_in(client)
     client.cookies.set("session", "eyJ1c2VyX2lkIjogMX0=.abc.def")
@@ -827,8 +803,6 @@ def test_render_refuses_to_start_without_a_secret_key():
 def test_render_starts_with_a_secret_key():
     assert run_app_import("some-test-value").returncode == 0
 
-
-# ---------- Existing databases ----------
 
 OLD_SCHEMA = """
 CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE, password TEXT NOT NULL);
@@ -885,8 +859,6 @@ def test_fresh_database_has_all_tables_and_columns(client):
     columns = [column[1] for column in run_sql(client, "PRAGMA table_info(messages)")]
     assert columns == ["id", "sender_id", "message", "created_at", "edited_at"]
 
-
-# ---------- Sample data ----------
 
 def test_seed_adds_at_least_101_messages_and_hashes_passwords(tmp_path):
     path = tmp_path / "seeded.db"
