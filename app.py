@@ -1,4 +1,3 @@
-"""Campus Board: a small message board built with FastAPI and SQLite."""
 from contextlib import asynccontextmanager
 import hashlib
 import hmac
@@ -65,7 +64,6 @@ def password_is_correct(password, saved_password):
 
 
 def get_username(request):
-    """Return the logged-in username, or None if nobody is logged in."""
     user_id = request.session.get("user_id")
     if user_id is None:
         return None
@@ -96,7 +94,9 @@ def home(request: Request, q: str = "", page: int = 1):
         "SELECT COUNT(*) FROM messages WHERE message LIKE ?", (search,)
     ).fetchone()[0]
 
-    total_pages = (total + POSTS_PER_PAGE - 1) // POSTS_PER_PAGE
+    total_pages = total // POSTS_PER_PAGE
+    if total % POSTS_PER_PAGE > 0:
+        total_pages = total_pages + 1
     if total_pages == 0:
         total_pages = 1
     if page > total_pages:

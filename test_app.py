@@ -1,4 +1,3 @@
-"""Tests for the message board. Run with: python -m pytest"""
 import sqlite3
 import pytest
 from fastapi.testclient import TestClient
@@ -44,8 +43,8 @@ def run_sql(sql, values=()):
 def add_many_messages(how_many):
     run_sql("INSERT INTO users (username, password) VALUES ('filler', 'x')")
     for number in range(how_many):
-        run_sql("INSERT INTO messages (sender_id, message, created_at) VALUES (1, ?, ?)",
-                ("filler post " + str(number), "2026-01-01 00:00:%02d" % (number % 60)))
+        run_sql("INSERT INTO messages (sender_id, message) VALUES (1, ?)",
+                ("filler post " + str(number),))
 
 
 # ---------- Pages ----------

@@ -1,4 +1,3 @@
-"""Adds demo accounts and posts. Run with: python seed.py"""
 from app import create_tables, get_db, hash_password
 
 create_tables()
@@ -23,8 +22,8 @@ else:
 
     # Extra posts so the home page has more than one page (50 per page).
     for number in range(1, 61):
-        db.execute("INSERT INTO messages (sender_id, message, created_at) VALUES (?, ?, ?)",
-                   (3, "Demo post number " + str(number), "2026-11-24 09:00:%02d" % number))
+        db.execute("INSERT INTO messages (sender_id, message) VALUES (?, ?)",
+                   (3, "Demo post number " + str(number)))
 
     db.commit()
     print("Added 3 demo users and 63 demo posts.")

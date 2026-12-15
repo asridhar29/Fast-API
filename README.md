@@ -17,7 +17,7 @@ Extra features:
 
 ## Run it on your computer
 
-Use Python 3.10 or newer. Run these commands in the project folder.
+Tested with Python 3.15. Run these commands in the project folder.
 
 ```
 python -m venv .venv
@@ -67,5 +67,5 @@ On a service with a shell you can run `python seed.py` to add the demo data.
 - `seed.py` - adds demo accounts and posts
 - `test_app.py` - the tests
 - `templates/` - the HTML pages
-- `static/` - the CSS and the picture on the home page
+- `static/` - the CSS
 - `render.yaml` - Render settings
