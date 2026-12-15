@@ -9,7 +9,7 @@
     <button type="submit">Search</button>
   </form>
 
-  {% if messages|length == 0 %}
+  {% if not messages %}
     <p>No messages found.</p>
   {% endif %}
 

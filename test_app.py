@@ -55,6 +55,12 @@ def test_all_pages_load(client):
         assert client.get(url).status_code == 200
 
 
+def test_creating_tables_again_keeps_existing_data(client):
+    sign_up(client)
+    app_module.create_tables()
+    assert len(run_sql("SELECT * FROM users")) == 1
+
+
 # ---------- Signup ----------
 
 def test_signup_works_and_password_is_hashed(client):

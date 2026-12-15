@@ -32,7 +32,8 @@ def get_db():
 
 def create_tables():
     # schema.sql uses CREATE TABLE IF NOT EXISTS, so existing data is kept.
-    schema = open(os.path.join(FOLDER, "schema.sql")).read()
+    with open(os.path.join(FOLDER, "schema.sql")) as schema_file:
+        schema = schema_file.read()
     db = get_db()
     db.executescript(schema)
     db.close()
