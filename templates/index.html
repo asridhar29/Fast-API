@@ -4,12 +4,30 @@
   <h2>Home</h2>
   <img src="/static/board.svg" alt="A note pinned to a bulletin board" width="200">
 
-  <!-- Make one article for each message from app.py. -->
+  <form action="/" method="get">
+    <input type="text" name="q" value="{{ q }}" placeholder="Search messages">
+    <button type="submit">Search</button>
+  </form>
+
+  {% if messages|length == 0 %}
+    <p>No messages found.</p>
+  {% endif %}
+
   {% for message in messages %}
     <article data-message-id="{{ message.id }}">
-      <p>{{ message.message }}</p>
-      <p>Posted by {{ message.username }} (age {{ message.age }})</p>
+      <div>{{ message.html|safe }}</div>
+      <p>Posted by {{ message.poster }}</p>
       <time datetime="{{ message.created_at }}">{{ message.created_at }}</time>
     </article>
   {% endfor %}
+
+  <p>
+    {% if page > 1 %}
+      <a href="/?q={{ q|urlencode }}&page={{ page - 1 }}">Previous</a>
+    {% endif %}
+    Page {{ page }} of {{ total_pages }}
+    {% if page < total_pages %}
+      <a href="/?q={{ q|urlencode }}&page={{ page + 1 }}">Next</a>
+    {% endif %}
+  </p>
 {% endblock %}

@@ -7,17 +7,19 @@
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <!-- Every page shares this heading and menu. -->
   <h1>Campus Board</h1>
   <nav>
     <a href="/">Home</a>
-    <a href="/login">Log in</a>
-    <a href="/logout">Log out</a>
-    <a href="/create_message">Create message</a>
-    <a href="/create_user">Create user</a>
+    {% if username %}
+      <a href="/create_message">Create message</a>
+      <a href="/logout">Log out</a>
+      <span>Logged in as {{ username }}</span>
+    {% else %}
+      <a href="/login">Log in</a>
+      <a href="/create_user">Create user</a>
+    {% endif %}
   </nav>
 
-  <!-- Each page puts its own content here. -->
   {% block content %}{% endblock %}
 </body>
 </html>

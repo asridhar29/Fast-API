@@ -2,4 +2,11 @@
 
 {% block content %}
   <h2>Create message</h2>
+  {% if error %}<p class="error">{{ error }}</p>{% endif %}
+  <form action="/create_message" method="post">
+    <label>Message (Markdown is allowed)
+      <textarea name="message" rows="4" cols="50"></textarea>
+    </label>
+    <button type="submit">Post</button>
+  </form>
 {% endblock %}

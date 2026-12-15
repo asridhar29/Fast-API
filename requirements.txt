@@ -2,5 +2,7 @@ fastapi
 uvicorn
 jinja2
 python-multipart
+itsdangerous
+markdown-it-py
 pytest
 httpx

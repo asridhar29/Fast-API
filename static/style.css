@@ -17,3 +17,12 @@ article {
   padding: 10px;
   margin-top: 12px;
 }
+
+label {
+  display: block;
+  margin-top: 8px;
+}
+
+.error {
+  color: red;
+}
