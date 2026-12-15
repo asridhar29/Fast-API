@@ -1,8 +1,9 @@
-fastapi
-uvicorn
-jinja2
-python-multipart
-itsdangerous
-markdown-it-py
-pytest
-httpx
+fastapi==0.168.1
+starlette==1.10.0
+uvicorn==0.57.0
+jinja2==3.1.6
+python-multipart==0.0.34
+itsdangerous==2.2.0
+markdown-it-py==4.3.0
+pytest==9.2.0
+httpx==0.29.0

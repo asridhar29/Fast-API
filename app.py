@@ -86,7 +86,7 @@ def health():
 
 
 @app.get("/")
-def home(request: Request, q: str = "", page: int = 1):
+def home(request: Request, q="", page: int = 1):
     search = "%" + q + "%"
 
     db = get_db()
@@ -135,7 +135,7 @@ def create_user_page(request: Request):
 
 
 @app.post("/create_user")
-def create_user(request: Request, username: str = Form(""), password: str = Form("")):
+def create_user(request: Request, username=Form(""), password=Form("")):
     username = username.strip()
     if username == "" or password == "":
         return show_page(request, "create_user.html",
@@ -164,7 +164,7 @@ def login_page(request: Request):
 
 
 @app.post("/login")
-def login(request: Request, username: str = Form(""), password: str = Form("")):
+def login(request: Request, username=Form(""), password=Form("")):
     db = get_db()
     user = db.execute("SELECT id, password FROM users WHERE username = ?",
                       (username.strip(),)).fetchone()
@@ -192,7 +192,7 @@ def create_message_page(request: Request):
 
 
 @app.post("/create_message")
-def create_message(request: Request, message: str = Form("")):
+def create_message(request: Request, message=Form("")):
     if get_username(request) is None:
         return RedirectResponse("/login", status_code=303)
 

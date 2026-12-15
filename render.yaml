@@ -2,16 +2,12 @@ services:
   - type: web
     name: campus-board
     runtime: python
+    plan: free
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn app:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     envVars:
+      - key: PYTHON_VERSION
+        value: 3.15.2
       - key: SECRET_KEY
         generateValue: true
-    # The free plan erases social.db on every deploy and restart.
-    # To keep data, use a paid plan, uncomment these lines, and see the README:
-    # disk:
-    #   name: data
-    #   mountPath: /var/data
-    #   sizeGB: 1
-    # and add an environment variable DATABASE_PATH = /var/data/social.db
