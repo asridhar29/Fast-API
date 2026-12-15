@@ -11,7 +11,7 @@ A small message board built with FastAPI and SQLite.
 - Pagination, 50 messages per page
 - Markdown formatting in messages (raw HTML is not allowed)
 
-**Live site:** add the Render URL here
+**Live site:** https://ashs-cmc-themed-twitter-clone.onrender.com
 
 The free Render plan erases the database whenever the service restarts or redeploys.
 
